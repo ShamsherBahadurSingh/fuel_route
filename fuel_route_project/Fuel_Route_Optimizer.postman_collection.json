@@ -1,0 +1,501 @@
+{
+  "info": {
+    "name": "Fuel Route Optimizer API",
+    "_postman_id": "fuel-route-optimizer-v1",
+    "description": "Test collection for the Fuel Route Optimizer Django API.\n\nSetup:\n1. Run `python manage.py runserver`\n2. Set the `base_url` variable if your server runs on a different port.\n\nEndpoints:\n- POST /api/route/ — Plan a fuel-optimised trip\n- GET  /api/health/ — Check loaded station count",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health Check",
+      "item": [
+        {
+          "name": "GET /api/health/",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/health/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "health", ""]
+            },
+            "description": "Quick sanity check. Returns the number of fuel stations loaded in the database. Should show ~6614 after running `python manage.py load_fuel_data`."
+          },
+          "response": [
+            {
+              "name": "Healthy",
+              "status": "OK",
+              "code": 200,
+              "header": [{ "key": "Content-Type", "value": "application/json" }],
+              "body": "{\n    \"status\": \"ok\",\n    \"stations_loaded\": 6614\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Stations are loaded', () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.status).to.eql('ok');",
+                  "    pm.expect(body.stations_loaded).to.be.above(0);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Route Planning",
+      "item": [
+        {
+          "name": "NY → LA  (cross-country)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"start\": \"New York, NY\",\n    \"finish\": \"Los Angeles, CA\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/route/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "route", ""]
+            },
+            "description": "Classic coast-to-coast haul (~2800 miles). Expect 6–8 fuel stops, heavy use of cheap Midwest stations before prices climb through the Rockies and California."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "pm.test('Response has all top-level keys', () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.all.keys('route', 'fuel_stops', 'summary', 'map_url');",
+                  "});",
+                  "",
+                  "pm.test('Route distance is reasonable', () => {",
+                  "    const miles = pm.response.json().route.total_distance_miles;",
+                  "    pm.expect(miles).to.be.within(2500, 3200);",
+                  "});",
+                  "",
+                  "pm.test('At least one fuel stop returned', () => {",
+                  "    const stops = pm.response.json().fuel_stops;",
+                  "    pm.expect(stops.length).to.be.above(0);",
+                  "});",
+                  "",
+                  "pm.test('Summary totals are positive', () => {",
+                  "    const s = pm.response.json().summary;",
+                  "    pm.expect(s.total_fuel_cost).to.be.above(0);",
+                  "    pm.expect(s.total_gallons).to.be.above(0);",
+                  "});",
+                  "",
+                  "pm.test('Map URL is present', () => {",
+                  "    const url = pm.response.json().map_url;",
+                  "    pm.expect(url).to.include('/media/maps/');",
+                  "    pm.expect(url).to.include('.html');",
+                  "});",
+                  "",
+                  "const rt = pm.response.responseTime;",
+                  "pm.test(`Response time under 10s (actual: ${rt}ms)`, () => {",
+                  "    pm.expect(rt).to.be.below(10000);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Chicago → Denver  (midwest haul)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"start\": \"Chicago, IL\",\n    \"finish\": \"Denver, CO\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/route/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "route", ""]
+            },
+            "description": "~1000 miles through cheap Iowa/Nebraska fuel territory. Typically 2 stops."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "pm.test('Route distance is ~1000 miles', () => {",
+                  "    const miles = pm.response.json().route.total_distance_miles;",
+                  "    pm.expect(miles).to.be.within(900, 1200);",
+                  "});",
+                  "",
+                  "pm.test('Fuel stops have required fields', () => {",
+                  "    const stop = pm.response.json().fuel_stops[0];",
+                  "    ['sequence','name','city','state','latitude','longitude',",
+                  "     'price_per_gallon','miles_from_start','gallons_bought','cost_at_stop']",
+                  "    .forEach(k => pm.expect(stop).to.have.property(k));",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Miami → Boston  (east coast)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"start\": \"Miami, FL\",\n    \"finish\": \"Boston, MA\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/route/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "route", ""]
+            },
+            "description": "I-95 corridor from Florida to New England (~1500 miles)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Route stays on east coast', () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.route.total_distance_miles).to.be.within(1200, 1800);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dallas → Phoenix  (southern route)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"start\": \"Dallas, TX\",\n    \"finish\": \"Phoenix, AZ\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/route/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "route", ""]
+            },
+            "description": "I-20 / I-10 southern corridor. Cheap Texas fuel at the start, pricier Arizona at the end."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Total cost is a number', () => {",
+                  "    pm.expect(pm.response.json().summary.total_fuel_cost).to.be.a('number');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Seattle → San Francisco  (west coast)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"start\": \"Seattle, WA\",\n    \"finish\": \"San Francisco, CA\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/route/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "route", ""]
+            },
+            "description": "I-5 down the Pacific coast (~800 miles). All high-price states — watch the total cost."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Distance is ~800 miles', () => {",
+                  "    const miles = pm.response.json().route.total_distance_miles;",
+                  "    pm.expect(miles).to.be.within(700, 1000);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Houston → Nashville  (short haul, maybe no stop)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"start\": \"Houston, TX\",\n    \"finish\": \"Nashville, TN\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/route/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "route", ""]
+            },
+            "description": "~700 miles — within the 500-mile range so likely only 1 stop, possibly zero if it just fits."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Fuel cost is positive', () => {",
+                  "    pm.expect(pm.response.json().summary.total_fuel_cost).to.be.above(0);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Error Cases",
+      "item": [
+        {
+          "name": "Missing finish field",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"start\": \"Chicago, IL\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/route/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "route", ""]
+            },
+            "description": "Omitting 'finish' should return 400 with a validation error."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Error mentions finish field', () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(JSON.stringify(body)).to.include('finish');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Empty body",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/route/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "route", ""]
+            },
+            "description": "Empty body should return 400."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Same start and finish",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"start\": \"Chicago, IL\",\n    \"finish\": \"Chicago, IL\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/route/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "route", ""]
+            },
+            "description": "Identical start and finish should return 400 with a validation error."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Location outside the USA",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"start\": \"London, UK\",\n    \"finish\": \"Los Angeles, CA\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/route/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "route", ""]
+            },
+            "description": "A non-US location should fail geocoding and return 400."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Error message is present', () => {",
+                  "    pm.expect(pm.response.json()).to.have.property('error');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Completely invalid location",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"start\": \"xyzxyzxyz nowhere 99999\",\n    \"finish\": \"Los Angeles, CA\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/route/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "route", ""]
+            },
+            "description": "A gibberish start location should fail Nominatim lookup and return 400."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Error message is present', () => {",
+                  "    pm.expect(pm.response.json()).to.have.property('error');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Wrong Content-Type (form instead of JSON)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/x-www-form-urlencoded" }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "start",  "value": "Chicago, IL" },
+                { "key": "finish", "value": "Denver, CO" }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/api/route/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "route", ""]
+            },
+            "description": "The API only accepts application/json. Form-encoded body should return 400."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
